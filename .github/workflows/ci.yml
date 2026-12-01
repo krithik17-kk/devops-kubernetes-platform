@@ -1,4 +1,5 @@
-name: DevOps CI Pipeline
+
+name: DevOps CI/CD Pipeline
 
 on:
   push:
@@ -32,4 +33,30 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/devops-demo:latest
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/devops-demo:latest
+            ghcr.io/${{ github.repository_owner }}/devops-demo:${{ github.sha }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: [self-hosted, Windows, X64]
+
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull new image
+        run: docker pull ghcr.io/${{ github.repository_owner }}/devops-demo:${{ github.sha }}
+
+      - name: Load image into Kind
+        run: kind load docker-image ghcr.io/${{ github.repository_owner }}/devops-demo:${{ github.sha }} --name devops-lab
+
+      - name: Deploy to Kubernetes
+        run: kubectl set image deployment/devops-demo devops-demo=ghcr.io/${{ github.repository_owner }}/devops-demo:${{ github.sha }}
+
+      - name: Verify deployment
+        run: kubectl rollout status deployment/devops-demo --timeout=120s
